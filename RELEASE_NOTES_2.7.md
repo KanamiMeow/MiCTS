@@ -28,3 +28,33 @@
 - 系統搜尋管理器入口：[上游 PR #184](https://github.com/parallelcc/MiCTS/pull/184)，`7660d6d`。
 - 原生程式衍生自 [MiuiBackGestureHook](https://github.com/wxxsfxyzm/MiuiBackGestureHook)，授權及修改說明保留於 `native/`。
 - 專案沿用 GPL-3.0，原始碼一併提供；簽署私鑰與密碼不包含在原始碼或發佈附件中。
+
+---
+
+# MiCTS 2.7 — English
+
+**Tested on HyperOS 4 (Android 17) only. Compatibility with other systems is unknown.**
+
+This is an independently maintained community fork of [parallelcc/MiCTS](https://github.com/parallelcc/MiCTS), not an official release by the original author. The user reports that Circle to Search and the gesture-bar long press work on HyperOS 4 with the previous test APK. The 2.7 release APK has been built and checked locally; it has not yet been separately retested on a device. This does not imply compatibility with every HyperOS 4 device or launcher version.
+
+## Changes
+
+- Adapt the CSService trigger to Android 17's contextual-search API.
+- Add native launcher hooks for long-pressing the gesture bar on HyperOS 4.
+- Restore the long-press hook after launcher code pages are remapped.
+- Adapt Home-button handling to newer Xiaomi key-rule classes.
+- Scope permission overrides to module-owned requests and restore the caller's Binder identity afterwards.
+- Identify the actual launcher caller without relying on a cached owner-user UID.
+
+## Installation
+
+- Version: `2.7`; version code: `67`; package: `com.parallelc.micts`.
+- **Independently release-signed. Cannot install over the official APK or the previous debug APK.** Record your settings, uninstall the existing app, then install this APK. Uninstalling removes the app's data.
+- Future updates from this fork can update this release only when signed with the same release key and assigned a higher version code.
+- Enable the module in an LSPosed build supporting native entries and libxposed API 101. Select System Framework, System Launcher and Google, then reboot the phone.
+- Open MiCTS settings by long-pressing its app icon. Select `CSService` and enable the gesture-bar long-press trigger. Allow Google to run in the background.
+- The native gesture hook targets the ARM64 HyperOS launcher. Unrecognized launcher binaries are left unmodified.
+
+## Credits and license
+
+Includes work from upstream [PR #183](https://github.com/parallelcc/MiCTS/pull/183) and [PR #184](https://github.com/parallelcc/MiCTS/pull/184). Native code is derived from [MiuiBackGestureHook](https://github.com/wxxsfxyzm/MiuiBackGestureHook); attribution and Apache-2.0 license text are retained in `native/`. MiCTS remains GPL-3.0. Source code is provided; private signing keys and passwords are excluded.
