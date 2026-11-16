@@ -3,77 +3,63 @@ name: CI Build
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, fix/hyperos4-android17 ]
     tags: [ v* ]
-    paths-ignore:
-      - '*.md'
-      - '.github/**'
-      - '!.github/workflows/**'
-      - 'crowdin.yml'
   pull_request:
     types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Write key
-        run: |
-          if [ ! -z "${{ secrets.KEY_STORE }}" ]; then
-            echo androidStorePassword='${{ secrets.KEY_STORE_PASSWORD }}' >> gradle.properties
-            echo androidKeyAlias='${{ secrets.ALIAS }}' >> gradle.properties
-            echo androidKeyPassword='${{ secrets.KEY_PASSWORD }}' >> gradle.properties
-            echo androidStoreFile='key.jks' >> gradle.properties
-            echo ${{ secrets.KEY_STORE }} | base64 --decode > key.jks
-          fi
-
+      - uses: actions/checkout@v4
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: "temurin"
-          java-version: "17"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-home-cache-cleanup: true
-
-      - name: Build MiCTS Release
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify permission scope and build debug APKs
+        run: ./gradlew :app:testMiCTSDebugUnitTest :app:testVISTriggerDebugUnitTest :app:assembleMiCTSDebug :app:assembleVISTriggerDebug
+      - name: Prepare optional release signing
+        env:
+          KEY_STORE: ${{ secrets.KEY_STORE }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: python
         run: |
-          echo 'org.gradle.caching=true' >> ~/.gradle/gradle.properties
-          echo 'org.gradle.parallel=true' >> ~/.gradle/gradle.properties
-          echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8 -XX:+UseParallelGC' >> ~/.gradle/gradle.properties
-
-          ./gradlew :app:assembleMiCTSRelease
-          echo "MiCTS_APK_PATH=$(find app/build/outputs/apk/MiCTS/release -name '*.apk')" >> $GITHUB_ENV
-
-      - name: Build VISTrigger Release
-        run: |
-          ./gradlew :app:assembleVISTriggerRelease
-          echo "VISTrigger_APK_PATH=$(find app/build/outputs/apk/VISTrigger/release -name '*.apk')" >> $GITHUB_ENV
-
-      - name: Set NAME_SUFFIX
-        run: |
-          if [ "${{ github.ref_type }}" == "tag" ]; then
-            echo "NAME_SUFFIX=${{ github.ref_name }}" >> $GITHUB_ENV
-          else
-            echo "NAME_SUFFIX=${{ github.event.head_commit.id }}" >> $GITHUB_ENV
-          fi
-
-      - name: Upload MiCTS Artifacts
+          import base64, os, pathlib
+          names = ['KEY_STORE', 'KEY_STORE_PASSWORD', 'ALIAS', 'KEY_PASSWORD']
+          if all(os.environ.get(name) for name in names):
+              folder = pathlib.Path('.signing')
+              folder.mkdir(exist_ok=True)
+              (folder / 'micts-release.jks').write_bytes(base64.b64decode(os.environ['KEY_STORE']))
+              values = {
+                  'androidStoreFile': '.signing/micts-release.jks',
+                  'androidStorePassword': os.environ['KEY_STORE_PASSWORD'],
+                  'androidKeyAlias': os.environ['ALIAS'],
+                  'androidKeyPassword': os.environ['KEY_PASSWORD'],
+              }
+              def escape(value):
+                  return value.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r')
+              (folder / 'release.properties').write_text(''.join(f'{k}={escape(v)}\n' for k, v in values.items()))
+              with open(os.environ['GITHUB_ENV'], 'a') as stream:
+                  stream.write('SIGNING_READY=true\n')
+      - name: Build signed releases
+        if: env.SIGNING_READY == 'true'
+        run: ./gradlew :app:assembleMiCTSRelease :app:assembleVISTriggerRelease
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          path: ${{ env.MiCTS_APK_PATH }}
-          name: MiCTS_${{ env.NAME_SUFFIX }}
-
-      - name: Upload VISTrigger Artifacts
+          name: MiCTS-2.7-${{ github.sha }}
+          path: app/build/outputs/apk/**/*.apk
+      - name: Upload test results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          path: ${{ env.VISTrigger_APK_PATH }}
-          name: VISTrigger_${{ env.NAME_SUFFIX }}
+          name: permission-scope-tests
+          path: app/build/test-results/**/TEST-*.xml

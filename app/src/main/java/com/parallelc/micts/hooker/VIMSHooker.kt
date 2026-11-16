@@ -13,7 +13,6 @@ import com.parallelc.micts.config.XposedConfig.KEY_TRIGGER_SERVICE
 import com.parallelc.micts.module
 import io.github.libxposed.api.XposedInterface.Chain
 import io.github.libxposed.api.XposedInterface.Hooker
-import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 
 class VIMSHooker {
@@ -32,24 +31,28 @@ class VIMSHooker {
 
         class ShowSessionHooker : Hooker {
             override fun intercept(chain: Chain): Any? {
-                val hookHandle = runCatching {
-                    val bundle = chain.args[1] as Bundle
-                    if (!bundle.getBoolean("micts_trigger", false)) return@runCatching null
-                    Binder.clearCallingIdentity()
-                    val triggerService = module!!.getRemotePreferences(CONFIG_NAME).getInt(KEY_TRIGGER_SERVICE, DEFAULT_CONFIG[KEY_TRIGGER_SERVICE] as Int)
-                    if (triggerService == TriggerService.CSService.ordinal) {
-                        return CSMSHooker.startContextualSearch(bundle.getInt("omni.entry_point"))
-                    } else {
-                        module!!.hook(Resources::class.java.getDeclaredMethod("getString", Int::class.java)).intercept(GetStringHooker())
-                    }
-                }.onFailure { e ->
-                    module!!.log(Log.ERROR, "MiCTS", "hook resources fail", e)
-                }.getOrNull()
+                val bundle = chain.args[1] as? Bundle
+                if (bundle?.getBoolean("micts_trigger", false) != true) return chain.proceed()
+                val identity = Binder.clearCallingIdentity()
+                try {
+                    val hookHandle = runCatching {
+                        val triggerService = module!!.getRemotePreferences(CONFIG_NAME).getInt(KEY_TRIGGER_SERVICE, DEFAULT_CONFIG[KEY_TRIGGER_SERVICE] as Int)
+                        if (triggerService == TriggerService.CSService.ordinal) {
+                            return CSMSHooker.startContextualSearch(bundle.getInt("omni.entry_point"))
+                        } else {
+                            module!!.hook(Resources::class.java.getDeclaredMethod("getString", Int::class.java)).intercept(GetStringHooker())
+                        }
+                    }.onFailure { e ->
+                        module!!.log(Log.ERROR, "MiCTS", "hook resources fail", e)
+                    }.getOrNull()
 
-                return try {
-                    chain.proceed()
+                    return try {
+                        chain.proceed()
+                    } finally {
+                        hookHandle?.unhook()
+                    }
                 } finally {
-                    hookHandle?.unhook()
+                    Binder.restoreCallingIdentity(identity)
                 }
             }
         }

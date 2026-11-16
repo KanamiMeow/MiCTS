@@ -1,38 +1,58 @@
 import com.android.build.api.variant.impl.VariantOutputImpl
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.lsplugin.jgit)
-    alias(libs.plugins.lsplugin.apksign)
     alias(libs.plugins.kotlin.compose)
 }
 
-apksign {
-    storeFileProperty = "androidStoreFile"
-    storePasswordProperty = "androidStorePassword"
-    keyAliasProperty = "androidKeyAlias"
-    keyPasswordProperty = "androidKeyPassword"
+val privateSigning = Properties().apply {
+    val file = rootProject.file(".signing/release.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
 }
-
-val repo = jgit.repo()
-val commitCount = (repo?.commitCount("refs/remotes/origin/main") ?: 1)
-val latestTag = repo?.latestTag?.removePrefix("v") ?: "1.0"
+fun signingValue(name: String): String? =
+    providers.gradleProperty(name).orNull ?: privateSigning.getProperty(name)
+val signingNames = listOf("androidStoreFile", "androidStorePassword", "androidKeyAlias", "androidKeyPassword")
+val hasReleaseSigning = signingNames.all { !signingValue(it).isNullOrBlank() }
 
 android {
     namespace = "com.parallelc.micts"
     compileSdk = 36
+    ndkVersion = "26.2.11394342"
 
     defaultConfig {
         minSdk = 28
         targetSdk = 36
-        versionCode = commitCount
-        versionName = latestTag
+        versionCode = 67
+        versionName = "2.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        externalNativeBuild {
+            cmake {
+                targets += "micts_hyos_lsp"
+                // The payload is arm64 only. Restrict the native build, not
+                // the APK — that would strip the dependencies' own libraries
+                // from 32-bit devices, which still use the Java trigger paths.
+                abiFilters += "arm64-v8a"
+            }
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(signingValue("androidStoreFile")!!)
+                storePassword = signingValue("androidStorePassword")
+                keyAlias = signingValue("androidKeyAlias")
+                keyPassword = signingValue("androidKeyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -60,7 +80,7 @@ android {
             applicationId = "com.parallelc.vistrigger"
             resValue("string", "app_name", "VISTrigger")
             resValue("string", "tile_label", "VIS")
-            resValue("string", "xposed_description", "Trigger Voice Interaction Service on any Android 9–16 device")
+            resValue("string", "xposed_description", "Trigger Voice Interaction Service on any Android 9–17 device")
             buildConfigField("String", "APP_NAME", "\"VISTrigger\"")
         }
     }
@@ -68,6 +88,28 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = rootProject.file("native/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    packaging {
+        // LSPosed maps the entry straight out of the APK: keep it uncompressed.
+        jniLibs.useLegacyPackaging = false
+        resources.merges += "META-INF/xposed/*"
+    }
+}
+
+// Never silently publish an APK signed with a disposable debug key.
+tasks.configureEach {
+    if (name.matches(Regex("assemble.*Release"))) {
+        doFirst {
+            check(hasReleaseSigning) { "Release signing is required; configure .signing/release.properties or Gradle signing properties." }
+        }
     }
 }
 
@@ -104,4 +146,6 @@ dependencies {
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)
     implementation(libs.hiddenapibypass)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.libxposed.api)
 }

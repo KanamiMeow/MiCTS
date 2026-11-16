@@ -4,4 +4,10 @@
 /.idea
 .DS_Store
 /build
+/android-sdk/
+/dist/
+/.signing/
+*.jks
+*.keystore
 /captures
+.cxx
