@@ -582,9 +582,10 @@ bool ResolveInvoke(const ElfView& view, uintptr_t support_offset,
 }
 
 bool IsLongPressCandidate(const ElfView& view, const RequiredImports& imports,
-                          uintptr_t offset) {
+                          uintptr_t offset, bool* completion_external) {
     uintptr_t fallback = 0u;
     uint32_t branch = 0u;
+    if (completion_external != nullptr) *completion_external = false;
     const bool legacy =
             MatchesWords(view, offset, kLongPressPrologue,
                          sizeof(kLongPressPrologue) /
@@ -619,14 +620,43 @@ bool IsLongPressCandidate(const ElfView& view, const RequiredImports& imports,
     // protocol but uses a compact frame and invokes XiaoAi before the
     // Bundle_drop fallback. Match the release store and closure dispatch as
     // one contiguous graph; this excludes unrelated FnOnce shims.
+    if (!MatchesWords(view, offset, kLongPressModernPrologue,
+                      sizeof(kLongPressModernPrologue) /
+                              sizeof(kLongPressModernPrologue[0])) ||
+            !InstructionEquals(view, offset + 0x14u, 0x2a0103f3u) ||
+            !InstructionEquals(view, offset + 0x18u, 0xaa0003f4u) ||
+            !InstructionEquals(view, offset + 0x74u, 0xf9400288u)) {
+        return false;
+    }
+
+    // 8.01.03.308 shrank the closure to the optional callback alone: the
+    // completion marker moved to the launcher's separately registered
+    // long-press state, so neither trigger mode stores it there. Prove that
+    // callback's release plus the same XiaoAi/Bundle_drop fallback instead.
     uintptr_t xiaoai = 0u;
-    return MatchesWords(view, offset, kLongPressModernPrologue,
-                        sizeof(kLongPressModernPrologue) /
-                                sizeof(kLongPressModernPrologue[0])) &&
-            InstructionEquals(view, offset + 0x14u, 0x2a0103f3u) &&
-            InstructionEquals(view, offset + 0x18u, 0xaa0003f4u) &&
-            InstructionEquals(view, offset + 0x74u, 0xf9400288u) &&
-            InstructionEquals(view, offset + 0x78u, 0x52800029u) &&
+    if (ReadInstruction(view, offset + 0x78u, &branch) &&
+            (branch & 0xff00001fu) == 0xb4000008u &&
+            InstructionEquals(view, offset + 0x7cu, 0xf9400689u) &&
+            InstructionEquals(view, offset + 0x80u, 0x2a1303e1u) &&
+            InstructionEquals(view, offset + 0x84u, 0xf940092au) &&
+            InstructionEquals(view, offset + 0x88u, 0xf9401529u) &&
+            InstructionEquals(view, offset + 0x8cu, 0xd100054au) &&
+            InstructionEquals(view, offset + 0x90u, 0x927ced4au) &&
+            InstructionEquals(view, offset + 0x94u, 0x8b0a0108u) &&
+            InstructionEquals(view, offset + 0x98u, 0x91004100u) &&
+            InstructionEquals(view, offset + 0x9cu, 0xd63f0120u) &&
+            ReadInstruction(view, offset + 0xa4u, &branch) &&
+            (branch & 0xfff8001fu) == 0x36000013u &&
+            DecodeBlTarget(view, offset + 0xa8u, &xiaoai) && xiaoai != offset &&
+            ReadInstruction(view, offset + 0xacu, &branch) &&
+            (branch & 0xff00001fu) == 0xb4000000u &&
+            CallTargetsImport(view, offset + 0xb0u, imports.bundle_drop)) {
+        if (completion_external != nullptr) *completion_external = true;
+        return true;
+    }
+
+    // Older compact frames keep the completion Arc in closure word 0.
+    return InstructionEquals(view, offset + 0x78u, 0x52800029u) &&
             InstructionEquals(view, offset + 0x7cu, 0x91004108u) &&
             InstructionEquals(view, offset + 0x80u, 0x089ffd09u) &&
             InstructionEquals(view, offset + 0x84u, 0xf9400688u) &&
@@ -648,8 +678,10 @@ bool IsLongPressCandidate(const ElfView& view, const RequiredImports& imports,
 }
 
 bool ResolveLongPress(const ElfView& view, const RequiredImports& imports,
-                      uintptr_t* handler_offset, uint32_t* candidate_count) {
+                      uintptr_t* handler_offset, bool* completion_external,
+                      uint32_t* candidate_count) {
     uintptr_t matched = 0u;
+    bool matched_external = false;
     uint32_t matches = 0u;
     for (size_t segment_index = 0u; segment_index < view.load_count;
          ++segment_index) {
@@ -661,14 +693,19 @@ bool ResolveLongPress(const ElfView& view, const RequiredImports& imports,
         const uintptr_t start = (load.start + 3u) & ~uintptr_t{3u};
         for (uintptr_t offset = start; offset <= load.end - 0x140u;
              offset += 4u) {
-            if (!IsLongPressCandidate(view, imports, offset)) continue;
+            bool external = false;
+            if (!IsLongPressCandidate(view, imports, offset, &external)) {
+                continue;
+            }
             matched = offset;
+            matched_external = external;
             ++matches;
         }
     }
     if (candidate_count != nullptr) *candidate_count = matches;
     if (matches != 1u || handler_offset == nullptr) return false;
     *handler_offset = matched;
+    if (completion_external != nullptr) *completion_external = matched_external;
     return true;
 }
 
@@ -702,12 +739,13 @@ bool ResolveContextualSearchProfile(const uint8_t* base,
     uintptr_t support = 0u;
     uintptr_t invoke = 0u;
     uintptr_t handler = 0u;
+    bool completion_external = false;
     const bool resolved =
             ResolveSupport(view, imports, &support,
                            &local.support_candidate_count) &&
             ResolveInvoke(view, support, &invoke,
                           &local.invoke_candidate_count) &&
-            ResolveLongPress(view, imports, &handler,
+            ResolveLongPress(view, imports, &handler, &completion_external,
                              &local.long_press_candidate_count);
     if (!resolved) {
         local.stage = ResolveStage::kRejectedContextualSearch;
@@ -718,6 +756,7 @@ bool ResolveContextualSearchProfile(const uint8_t* base,
     profile->support_offset = support;
     profile->invoke_offset = invoke;
     profile->long_press_handler_offset = handler;
+    profile->long_press_completion_external = completion_external;
     local.stage = ResolveStage::kComplete;
     if (diagnostics != nullptr) *diagnostics = local;
     return true;
