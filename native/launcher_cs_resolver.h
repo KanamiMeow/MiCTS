@@ -24,6 +24,10 @@ struct ContextualSearchProfile {
     uintptr_t long_press_handler_offset;
     uintptr_t invoke_offset;
     uintptr_t support_offset;
+    // True when the long-press closure only carries the optional callback and
+    // the completion marker lives in the launcher's own long-press state
+    // (launcher 8.01.03.308+). The captured-completion protocol does not apply.
+    bool long_press_completion_external;
 };
 
 struct ResolveDiagnostics {
