@@ -68,6 +68,11 @@ uintptr_t g_long_press_handler_offset = 0u;
 uint8_t g_long_press_prologue[kLongPressPrologueSize]{};
 uint32_t g_repair_in_flight = 0u;
 
+// 8.01.03.308+ closure layout: word 0 is only the optional callback and the
+// completion marker lives in the launcher's own long-press state, so the
+// captured-completion protocol below cannot be used.
+uint32_t g_long_press_completion_external = 0u;
+
 void* g_original_long_press_handler = nullptr;
 void* g_contextual_search_invoke = nullptr;
 void* g_original_has_system_feature = nullptr;
@@ -421,6 +426,23 @@ void HookLongPressHandler(void* closure, uint32_t trigger_mode) {
             reinterpret_cast<ContextualLongPressHandlerFn>(
                     AtomicLoad(&g_original_long_press_handler));
 
+    // The newer layout has no completion Arc in the closure, so run the
+    // launcher's own closure as MarkOnly: it publishes the completion marker
+    // into its long-press state and releases the optional callback, without
+    // routing to XiaoAi. The request is then ours to make, unless this gesture
+    // was a swipe toward Home or Recents.
+    if (AtomicLoad(&g_long_press_completion_external) != 0u) {
+        if (original == nullptr) return;
+        if (AtomicLoad(&g_contextual_search_invoke) == nullptr ||
+                trigger_mode > 1u) {
+            original(closure, trigger_mode);
+            return;
+        }
+        original(closure, 0u);
+        if (!HasUpwardGestureIntent()) InvokeContextualSearch(1u);
+        return;
+    }
+
     void* completion_state =
             closure == nullptr
                     ? nullptr
@@ -577,6 +599,9 @@ void InstallLauncherHook(void* app_entry_point) {
     // long press already has a route.
     AtomicStore(&g_contextual_search_invoke,
                 static_cast<void*>(base + profile.invoke_offset));
+    AtomicStore(&g_long_press_completion_external,
+                profile.long_press_completion_external ? uint32_t{1}
+                                                       : uint32_t{0});
 
     if (InstallInlineHook(base + profile.long_press_handler_offset,
                           reinterpret_cast<void*>(HookLongPressHandler),
@@ -595,10 +620,12 @@ void InstallLauncherHook(void* app_entry_point) {
     __android_log_print(
             ANDROID_LOG_INFO, kLogTag,
             "installed launcher long-press hook: longPress=0x%lx invoke=0x%lx "
-            "support=0x%lx base=%p",
+            "support=0x%lx completion=%s base=%p",
             static_cast<unsigned long>(profile.long_press_handler_offset),
             static_cast<unsigned long>(profile.invoke_offset),
-            static_cast<unsigned long>(profile.support_offset), base);
+            static_cast<unsigned long>(profile.support_offset),
+            profile.long_press_completion_external ? "external" : "captured",
+            base);
 }
 
 void OnLibraryLoaded(const char* name, void* handle) {

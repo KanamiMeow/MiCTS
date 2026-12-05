@@ -23,8 +23,8 @@ android {
     defaultConfig {
         minSdk = 28
         targetSdk = 36
-        versionCode = 67
-        versionName = "2.7"
+        versionCode = 68
+        versionName = "2.7.1-beta1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
