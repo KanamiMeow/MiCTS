@@ -466,5 +466,34 @@ fun ModelSpoofFields(
             singleLine = true
         )
         Spacer(modifier = Modifier.height(8.dp))
+
+        SpoofTextField(xposedConfig, viewModel, XposedConfig.KEY_SPOOF_PRODUCT, R.string.product)
+
+        SpoofTextField(xposedConfig, viewModel, XposedConfig.KEY_SPOOF_BOARD, R.string.board)
+
+        SpoofTextField(xposedConfig, viewModel, XposedConfig.KEY_SPOOF_HARDWARE, R.string.hardware)
+
+        SpoofTextField(xposedConfig, viewModel, XposedConfig.KEY_SPOOF_SOC_MANUFACTURER, R.string.soc_manufacturer)
+
+        SpoofTextField(xposedConfig, viewModel, XposedConfig.KEY_SPOOF_SOC_MODEL, R.string.soc_model)
+
+        SpoofTextField(xposedConfig, viewModel, XposedConfig.KEY_SPOOF_FINGERPRINT, R.string.fingerprint)
     }
+}
+
+@Composable
+private fun SpoofTextField(
+    xposedConfig: Map<String, Any?>,
+    viewModel: SettingsViewModel,
+    key: String,
+    labelRes: Int,
+) {
+    OutlinedTextField(
+        value = xposedConfig[key] as String,
+        onValueChange = { viewModel.updateXposedConfig(key, it) },
+        label = { Text(stringResource(labelRes)) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true
+    )
+    Spacer(modifier = Modifier.height(8.dp))
 }
