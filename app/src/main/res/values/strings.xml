@@ -20,6 +20,12 @@
     <string name="brand">Brand</string>
     <string name="model">Model</string>
     <string name="device">Device</string>
+    <string name="product">Product</string>
+    <string name="board">Board</string>
+    <string name="hardware">Hardware</string>
+    <string name="soc_manufacturer">SoC manufacturer</string>
+    <string name="soc_model">SoC model</string>
+    <string name="fingerprint">Fingerprint</string>
     <string name="about">About</string>
     <string name="language">Language</string>
     <string name="follow_system">Follow system</string>

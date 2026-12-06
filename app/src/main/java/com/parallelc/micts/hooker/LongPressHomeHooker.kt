@@ -2,6 +2,7 @@ package com.parallelc.micts.hooker
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.util.Log
 import com.parallelc.micts.config.XposedConfig.CONFIG_NAME
 import com.parallelc.micts.config.XposedConfig.DEFAULT_CONFIG
 import com.parallelc.micts.config.XposedConfig.KEY_HOME_TRIGGER
@@ -31,6 +32,7 @@ class LongPressHomeHooker {
             ).firstNotNullOfOrNull { name ->
                 runCatching { param.classLoader.loadClass(name) }.getOrNull()
             } ?: throw ClassNotFoundException("no MIUI single-key rule class")
+            log(Log.INFO, "home hook: rule=${rule.name}")
 
             mContext = findField(rule, "mContext")
             mKeyCode = findField(rule, "mKeyCode")
@@ -38,6 +40,7 @@ class LongPressHomeHooker {
             val longPress = findCallback(rule, "onMiuiLongPress", "onLongPress")
                 ?: throw NoSuchMethodException("${rule.name}.onMiuiLongPress")
             module!!.hook(longPress).intercept(OnLongPressHooker())
+            log(Log.INFO, "home hook: hooked ${longPress.declaringClass.simpleName}.${longPress.name}")
 
             val supports = listOfNotNull(
                 findCallback(rule, "supportLongPress"),
@@ -46,7 +49,20 @@ class LongPressHomeHooker {
             if (supports.isEmpty()) {
                 throw NoSuchMethodException("${rule.name}.supportLongPress")
             }
-            supports.forEach { module!!.hook(it).intercept(SupportLongPressHooker()) }
+            supports.forEach {
+                module!!.hook(it).intercept(SupportLongPressHooker())
+                log(Log.INFO, "home hook: hooked ${it.declaringClass.simpleName}.${it.name}")
+            }
+        }
+
+        private fun log(priority: Int, msg: String, tr: Throwable? = null) {
+            if (tr == null) {
+                module!!.log(priority, "MiCTS", msg)
+            } else {
+                module!!.log(priority, "MiCTS", msg, tr)
+            }
+            // 同时写入 logcat，便于用 adb 直接取证。
+            Log.println(priority, "MiCTS", msg)
         }
 
         private fun findField(owner: Class<*>, name: String): Field {
@@ -80,17 +96,19 @@ class LongPressHomeHooker {
 
         class OnLongPressHooker : Hooker {
             override fun intercept(chain: Chain): Any? {
-                if (mKeyCode.getInt(chain.thisObject) == 3) {
-                    val prefs = module!!.getRemotePreferences(CONFIG_NAME)
-                    if (prefs.getBoolean(KEY_HOME_TRIGGER, DEFAULT_CONFIG[KEY_HOME_TRIGGER] as Boolean)) {
-                        val context = runCatching { mContext.get(chain.thisObject) as? Context }.getOrNull()
-                        triggerCircleToSearch(
-                            1,
-                            context,
-                            prefs.getBoolean(KEY_VIBRATE, DEFAULT_CONFIG[KEY_VIBRATE] as Boolean)
-                        )
-                        return null
-                    }
+                val keyCode = runCatching { mKeyCode.getInt(chain.thisObject) }.getOrDefault(-1)
+                val prefs = module!!.getRemotePreferences(CONFIG_NAME)
+                val enabled = prefs.getBoolean(KEY_HOME_TRIGGER, DEFAULT_CONFIG[KEY_HOME_TRIGGER] as Boolean)
+                log(Log.INFO, "home hook: onMiuiLongPress keyCode=$keyCode enabled=$enabled")
+                if (keyCode == 3 && enabled) {
+                    val context = runCatching { mContext.get(chain.thisObject) as? Context }.getOrNull()
+                    val result = triggerCircleToSearch(
+                        1,
+                        context,
+                        prefs.getBoolean(KEY_VIBRATE, DEFAULT_CONFIG[KEY_VIBRATE] as Boolean)
+                    )
+                    log(Log.INFO, "home hook: triggerCircleToSearch -> $result")
+                    return null
                 }
                 return chain.proceed()
             }
@@ -98,13 +116,16 @@ class LongPressHomeHooker {
 
         class SupportLongPressHooker : Hooker {
             override fun intercept(chain: Chain): Any? {
-                if (mKeyCode.getInt(chain.thisObject) == 3) {
-                    val prefs = module!!.getRemotePreferences(CONFIG_NAME)
-                    if (prefs.getBoolean(KEY_HOME_TRIGGER, DEFAULT_CONFIG[KEY_HOME_TRIGGER] as Boolean)) {
-                        return true
-                    }
+                val keyCode = runCatching { mKeyCode.getInt(chain.thisObject) }.getOrDefault(-1)
+                val prefs = module!!.getRemotePreferences(CONFIG_NAME)
+                val enabled = prefs.getBoolean(KEY_HOME_TRIGGER, DEFAULT_CONFIG[KEY_HOME_TRIGGER] as Boolean)
+                if (keyCode == 3 && enabled) {
+                    log(Log.INFO, "home hook: supportLongPress($keyCode) -> true")
+                    return true
                 }
-                return chain.proceed()
+                val result = chain.proceed()
+                log(Log.INFO, "home hook: supportLongPress($keyCode) -> $result")
+                return result
             }
         }
     }

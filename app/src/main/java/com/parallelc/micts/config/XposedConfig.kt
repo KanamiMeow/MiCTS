@@ -35,6 +35,12 @@ object XposedConfig {
     const val KEY_SPOOF_BRAND = "spoof_brand"
     const val KEY_SPOOF_MODEL = "spoof_model"
     const val KEY_SPOOF_DEVICE = "spoof_device"
+    const val KEY_SPOOF_PRODUCT = "spoof_product"
+    const val KEY_SPOOF_BOARD = "spoof_board"
+    const val KEY_SPOOF_HARDWARE = "spoof_hardware"
+    const val KEY_SPOOF_SOC_MANUFACTURER = "spoof_soc_manufacturer"
+    const val KEY_SPOOF_SOC_MODEL = "spoof_soc_model"
+    const val KEY_SPOOF_FINGERPRINT = "spoof_fingerprint"
     const val KEY_VIBRATE = "vibrate"
 
     val DEFAULT_CONFIG = mapOf<String, Any>(
@@ -46,6 +52,12 @@ object XposedConfig {
         KEY_SPOOF_BRAND to "google",
         KEY_SPOOF_MODEL to "Pixel 9 Pro",
         KEY_SPOOF_DEVICE to "caiman",
+        KEY_SPOOF_PRODUCT to "caiman",
+        KEY_SPOOF_BOARD to "caiman",
+        KEY_SPOOF_HARDWARE to "caiman",
+        KEY_SPOOF_SOC_MANUFACTURER to "Google",
+        KEY_SPOOF_SOC_MODEL to "Tensor G4",
+        KEY_SPOOF_FINGERPRINT to "google/caiman/caiman:15/AP4A.250105.002/12947869:user/release-keys",
         KEY_VIBRATE to false,
     )
 }
